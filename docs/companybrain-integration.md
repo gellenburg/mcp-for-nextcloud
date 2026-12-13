@@ -11,7 +11,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 - MCP fork: `gellenburg/mcp-for-nextcloud`, historical fork 1.4.1, commit `b101c703b7d1ac61a651a4e1e98703553a6ce83b`. Upstream: `sintax-tech/mcp-for-nextcloud`.
 - Company Brain source: `Mikweb2025-design/companybrain`, 0.6.0, commit `78417559e25fe6cb63f7e87542d398319f58a73a`.
-- Live MCP health and its Files guide were confirmed. They do not expose installed app version, installed PHP code, or an administrator deployment surface. The current deployed package and local patches are not verified.
+- Installed AppDrop 1.4.1 supplied by the administrator: SHA-256 `6be66f34e94821d3d37456728a30826439933c552b70033722d31769facbad5e`. ZIP integrity passed; the archive directly contains `mcp/` (no nested ZIP). The reconstructed Git tree of all 1,753 `mcp/lib/` files is `45ce3da668898acbe21640e31167dfcc71bf2f9b`, identical to commit `9274db33de5bb1698efa92cae421a7a34c43b51f` on `dev/native-admission-integration-tests` (24 commits ahead of main). The deployed baseline supersedes the original historical main baseline for all integration work.
+- Live MCP health and its Files guide were confirmed. They do not expose installed app version, installed PHP code, or an administrator deployment surface. The supplied installed package has been verified against the deployed branch's PHP source tree; the running server itself was not accessed.
 - No real document contents or private paths are included in this branch.
 
 ## Findings
@@ -31,7 +32,7 @@ Conservative differences from the web UI: every alias must remain inside the sel
 
 ## Registration and verification gates (not complete)
 
-1. Identify the installed MCP and Company Brain versions, obtain the exact installed app directories or corresponding deployment artifacts, compare source to the pinned Git commits, inventory local patches. Never include config.php, auth tokens, indexed content, or unrelated user data in a source export.
+1. MCP 1.4.1 AppDrop supplied and PHP source matched to the deployed branch. Confirm installed Company Brain version and obtain its exact source if it differs from pinned 0.6.0; inventory any further server-side modifications. Never include config.php, auth tokens, indexed content, or unrelated user data in a source export.
 2. Verify native autoload/DI and query-builder behavior with a real Nextcloud instance; review rate-limit identifiers and exception handling. The candidate is not currently wired to the native HTTP controller or tool registry.
 3. Register the brain module and static tool definitions, app/version capability probe, default-denied brain.read grant, independent files.read requirement, per-user enablement, administrator grant matrix, guide and tool titles. Keep disabled/missing app safe. Update discovery, architecture, permission and locale snapshots only after proving the intended changes. Do not relax existing authorization or CSRF checks.
 4. Test using synthetic fixtures: same prefix sibling directories, excluded descendants, dot files, hidden tags/backup mirrors, restricted grant scopes, no Files grant, absent app, revoked and renamed shares, removed group ACL, download-disabled shares, owner .nobrain, newly added exclusion markers, aliased file IDs, stale ETag/index records, incomplete indexing and failed extraction, malformed scope, query limits, large corpus and rate limits. Compare scoped results/score/aggregate output before and after adding unrelated high-relevance documents. Validate both query-time and final rechecks. Treat the final permission-check-to-response race and native filesystem caches as a limitation, not an atomic guarantee.
