@@ -419,7 +419,7 @@ class GrantsController extends Controller {
 				'name' => $client['name'],
 				'enabled' => $client['enabled'],
 				'redirectUris' => $client['redirectUris'],
-			], $this->clients->stored()),
+			 ] + (isset($client['secretHash']) ? ['confidential' => true] : []), $this->clients->stored()),
 		];
 	}
 

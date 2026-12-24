@@ -146,8 +146,8 @@ class OAuthController extends Controller {
 	#[NoCSRFRequired]
 	#[BruteForceProtection(action: 'mcp_oauth_token')]
 	public function token(): JSONResponse {
-		$params = TokenClientId::resolve($this->request->getParams(), $this->request);
 		try {
+			$params = TokenClientId::resolveConfidential($this->request->getParams(), $this->request);
 			$body = match ($params['grant_type'] ?? '') {
 				'authorization_code' => $this->tokens->exchangeCode($params),
 				'refresh_token' => $this->tokens->refresh($params),

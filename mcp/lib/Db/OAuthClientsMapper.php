@@ -131,7 +131,7 @@ class OAuthClientsMapper {
 			'redirect_uris' => is_array($client['redirectUris'] ?? null) ? json_encode($client['redirectUris'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null,
 			'gen' => $client['gen'] ?? null,
 			'position' => $client['position'] ?? null,
-		];
+		] + (isset($client['secretHash']) ? ['secret_hash' => $client['secretHash']] : []);
 	}
 
 	/**
@@ -153,10 +153,14 @@ class OAuthClientsMapper {
 		} catch (\InvalidArgumentException $e) {
 			throw new UnexpectedValueException('Invalid stored OAuth client', 0, $e);
 		}
+		$secretHash = $row['secret_hash'] ?? null;
+		if ($secretHash !== null && ($kind !== self::KIND_CUSTOM || !is_string($secretHash) || !preg_match('/\\A[a-f0-9]{64}\\z/D', $secretHash))) {
+			throw new UnexpectedValueException('Invalid stored OAuth client secret digest');
+		}
 		if (!$valid || $gen === '0') {
 			throw new UnexpectedValueException('Invalid stored OAuth client');
 		}
 		return ['clientId' => $id, 'kind' => $kind, 'name' => $row['name'], 'enabled' => $enabled === '1',
-			'redirectUris' => $uris, 'gen' => $gen, 'position' => (int)$row['position']];
+			'redirectUris' => $uris, 'gen' => $gen, 'position' => (int)$row['position']] + ($secretHash === null ? [] : ['secretHash' => $secretHash]);
 	}
 }

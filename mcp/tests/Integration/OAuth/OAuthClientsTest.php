@@ -142,6 +142,56 @@ final class OAuthClientsTest extends OAuthAccountTestCase {
 		return $count;
 	}
 
+	/** Real database: confidential renewal preserves only its own refresh token and secret rotation revokes its grants. */
+	public function testConfidentialClientRenewalAndRotationAreIsolated(): void {
+		$secret = bin2hex(random_bytes(32));
+		$public = $this->addClient('Public regression', [self::OTHER]);
+		$confidential = $this->addClient('Confidential regression', [self::URI_X]);
+		$this->edit($confidential['id'], ['clientSecret' => $secret]);
+		$publicTokens = $this->issue($public['clientId'], self::OTHER);
+		$service = Server::get(TokenService::class);
+		$code = $service->consent($this->requestFor($confidential['clientId'], self::URI_X), $this->uid);
+		$this->assertIsString($code);
+		$params = ['code' => $code, 'code_verifier' => self::VERIFIER, 'client_id' => $confidential['clientId'],
+			'redirect_uri' => self::URI_X, 'resource' => self::RESOURCE];
+		try {
+			$service->exchangeCode($params + ['client_secret' => str_repeat('x', 64)]);
+			$this->fail('Incorrect secret accepted');
+		} catch (OAuthException $e) {
+			$this->assertSame('invalid_client', $e->error);
+		}
+		$tokens = $service->exchangeCode($params + ['client_secret' => $secret]);
+		$this->assertSame($this->uid, $this->bearer($tokens));
+		$refresh = ['client_id' => $confidential['clientId'], 'client_secret' => $secret, 'refresh_token' => $tokens['refresh_token']];
+		// A different registered client must not redeem the confidential grant.
+		try {
+			$service->refresh(['client_id' => $public['clientId'], 'refresh_token' => $tokens['refresh_token']]);
+			$this->fail('Cross-client refresh accepted');
+		} catch (OAuthException $e) {
+			$this->assertSame('invalid_grant', $e->error);
+		}
+		try {
+			$service->refresh(['client_secret' => str_repeat('x', 64)] + $refresh);
+			$this->fail('Refresh accepted incorrect secret');
+		} catch (OAuthException $e) {
+			$this->assertSame('invalid_client', $e->error);
+		}
+		$this->assertSame($this->uid, $this->bearer($tokens));
+		for ($i = 0; $i < 2; $i++) {
+			$renewed = $service->refresh($refresh);
+			$this->assertSame($tokens['refresh_token'], $renewed['refresh_token']);
+			$this->assertSame($this->uid, $this->bearer($renewed));
+			$this->assertNull($this->bearer($tokens));
+			$tokens = $renewed;
+		}
+		$this->assertSame($this->uid, $this->bearer($publicTokens));
+		$this->edit($confidential['id'], ['name' => 'Confidential renamed']);
+		$this->assertSame($this->uid, $this->bearer($tokens));
+		$this->edit($confidential['id'], ['clientSecret' => bin2hex(random_bytes(32))]);
+		$this->assertNull($this->bearer($tokens));
+		$this->assertSame($this->uid, $this->bearer($publicTokens));
+	}
+
 	/** F2 of the review on two real sessions: the second administrator's page is out of date, so nothing of it is stored. */
 	public function testAnOutdatedAdminPageIsAConflictAndNeverReEnablesWhatAnotherAdminTurnedOff(): void {
 		$second = $this->openIndependentConnection();

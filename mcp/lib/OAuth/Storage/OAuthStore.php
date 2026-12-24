@@ -186,6 +186,7 @@ class OAuthStore {
 		return true;
 	}
 
+	public function renewAccess(int $id, string $refreshHash, string $accessHash, int $accessExpires, int $refreshExpires): bool { return PersistentAccessRenewal::renew($this->db, self::TOKENS, $id, $refreshHash, $accessHash, $accessExpires, $refreshExpires); }
 	/** @return array<string,mixed>|null the spent record of a consumed refresh hash */
 	public function findSpent(string $refreshHash): ?array {
 		return $this->findOne(self::SPENT, 'refresh_hash', $refreshHash);

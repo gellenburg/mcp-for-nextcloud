@@ -136,6 +136,30 @@ final class TokenClientIdFlowTest extends TestCase {
 		$this->assertIssued($rig->token(TokenEndpointRig::exchange($code) + ['client_id' => TokenEndpointRig::CLIENT]));
 	}
 
+	public function testConfidentialClientRequiresSecretAndRetainsRefreshWithoutCrossClientEffects(): void {
+		$secret = str_repeat('a', 64);
+		$rig = new TokenEndpointRig($this, $secret);
+		$code = $rig->code();
+		$exchange = TokenEndpointRig::exchange($code) + ['client_id' => TokenEndpointRig::CLIENT];
+		$this->assertRefused($rig->token($exchange), 'invalid_client');
+		$this->assertRefused($rig->token($exchange + ['client_secret' => str_repeat('b', 64)]), 'invalid_client');
+		$first = $rig->token($exchange + ['client_secret' => $secret]);
+		$this->assertIssued($first);
+		$other = $rig->service->exchangeCode(['code' => $rig->code(TokenEndpointRig::OTHER_CLIENT, TokenEndpointRig::OTHER_REDIRECT),
+			'code_verifier' => TokenEndpointRig::VERIFIER, 'client_id' => TokenEndpointRig::OTHER_CLIENT, 'redirect_uri' => TokenEndpointRig::OTHER_REDIRECT]);
+		$refresh = ['grant_type' => 'refresh_token', 'refresh_token' => $first['body']['refresh_token'], 'client_id' => TokenEndpointRig::CLIENT];
+		$this->assertRefused($rig->token($refresh), 'invalid_client');
+		$second = $rig->token($refresh + ['client_secret' => $secret]);
+		$this->assertIssued($second);
+		$this->assertSame($first['body']['refresh_token'], $second['body']['refresh_token']);
+		$this->assertNotSame($first['body']['access_token'], $second['body']['access_token']);
+		$this->assertNull($rig->authenticator->authenticate('Bearer ' . $first['body']['access_token'], TokenEndpointRig::RESOURCE));
+		$this->assertNotNull($rig->authenticator->authenticate('Bearer ' . $other['access_token'], TokenEndpointRig::RESOURCE));
+		$this->assertIssued($rig->token($refresh + ['client_secret' => $secret]));
+		$this->assertSame([], $rig->store->spent);
+		$this->assertStringNotContainsString($secret, json_encode($rig->store->tokens));
+	}
+
 	/** @return void */
 	public function testWithoutHeaderAndClientIdTheAnswerIsTodaysInvalidRequest(): void {
 		$rig = new TokenEndpointRig($this);

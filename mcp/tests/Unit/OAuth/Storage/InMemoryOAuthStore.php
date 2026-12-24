@@ -76,6 +76,12 @@ final class InMemoryOAuthStore extends OAuthStore {
 		return !$this->loseRotationRace;
 	}
 
+	public function renewAccess(int $id, string $refreshHash, string $accessHash, int $accessExpires, int $refreshExpires): bool {
+		if (($this->tokens[$id]['refresh_hash'] ?? null) !== $refreshHash) { return false; }
+		$this->tokens[$id] = array_merge($this->tokens[$id], ['access_hash' => $accessHash, 'access_expires' => $accessExpires, 'refresh_expires' => $refreshExpires]);
+		return true;
+	}
+
 	public function findSpent(string $refreshHash): ?array { return $this->spent[$refreshHash] ?? null; }
 
 	public function deleteForOwnerAndClient(string $uid, string $clientId): void {

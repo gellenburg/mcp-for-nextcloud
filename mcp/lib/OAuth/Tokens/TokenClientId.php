@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace OCA\Mcp\OAuth\Tokens;
 
 use OCP\IRequest;
+use OCA\Mcp\OAuth\Clients\CustomClient;
+use OCA\Mcp\OAuth\Authorization\OAuthException;
 
 /**
  * Identification of a public client at the token endpoint by HTTP Basic with an empty password (issue #19).
@@ -45,6 +47,24 @@ final class TokenClientId {
 			$params['client_id'] = $clientId;
 		}
 		return $params;
+	}
+
+	/** Parse confidential custom-client Basic credentials before the legacy public-client parser. */
+	public static function resolveConfidential(array $params, IRequest $request): array {
+		$header = $request->getHeader('Authorization');
+		if (preg_match(self::BASIC, $header, $matches) === 1) {
+			$decoded = base64_decode($matches[1], true);
+			if (is_string($decoded) && substr_count($decoded, ':') === 1) {
+				[$id, $secret] = array_map(self::formDecode(...), explode(':', $decoded, 2));
+				if (is_string($id) && CustomClient::owns($id) && $secret !== '') {
+					if ($secret === null || array_key_exists('client_id', $params) || array_key_exists('client_secret', $params)) {
+						throw new OAuthException('invalid_client', 'Ambiguous client authentication');
+					}
+					return $params + ['client_id' => $id, 'client_secret' => $secret];
+				}
+			}
+		}
+		return self::resolve($params, $request);
 	}
 
 	/**

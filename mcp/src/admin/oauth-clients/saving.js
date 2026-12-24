@@ -97,7 +97,7 @@
 					return false
 				}
 				const key = (clients) => JSON.stringify(clients.map((client) => [client.id ?? null, context.phpTrim(client.name), client.enabled, uris(client.redirectUris)]))
-				if (key(change.customClients) !== key(stored.customClients)) {
+				if (change.customClients.some((client) => !!client.clientSecret) || key(change.customClients) !== key(stored.customClients)) {
 					return true
 				}
 			}
@@ -114,7 +114,7 @@
 			let before = new Set()
 			await context.put((clients) => {
 				before = new Set(clients.map((client) => client.id))
-				return { customClients: change(clients).map(({ id, name, enabled, redirectUris }) => ({ id, name, enabled, redirectUris })) }
+				return { customClients: change(clients).map(({ id, name, enabled, redirectUris, clientSecret }) => ({ id, name, enabled, redirectUris, ...(clientSecret ? { clientSecret } : {}) })) }
 			})
 			return context.customClients.find((client) => !before.has(client.id))
 		}

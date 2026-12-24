@@ -28,7 +28,7 @@ final class ClientsTable {
 
 	public function __construct(TestCase $test) {
 		$mock = fn (string $class) => (new \ReflectionMethod($test, 'createMock'))->invoke($test, $class);
-		$this->db = new SqliteDatabase($test, [new Version001100Date20261016000000($mock(IDBConnection::class), $mock(IConfig::class), $mock(IAppConfig::class))]);
+		$this->db = new SqliteDatabase($test, [new Version001100Date20261016000000($mock(IDBConnection::class), $mock(IConfig::class), $mock(IAppConfig::class)), new \OCA\Mcp\Migration\Version001403Date20261224000000()]);
 		$this->mapper = new OAuthClientsMapper($this->db->connection());
 		(new CimdTableSeed())->apply($test, $this->db);
 	}
@@ -50,7 +50,7 @@ final class ClientsTable {
 		foreach ($clients as $position => $client) {
 			$this->db->dbal->insert(OAuthClientsMapper::TABLE, ['client_id' => CustomClient::clientId($client['id']),
 				'kind' => OAuthClientsMapper::KIND_CUSTOM, 'name' => $client['name'], 'enabled' => $client['enabled'] ? 1 : 0,
-				'redirect_uris' => json_encode($client['redirectUris']), 'gen' => $client['gen'] ?? '1', 'position' => $position]);
+				'redirect_uris' => json_encode($client['redirectUris']), 'gen' => $client['gen'] ?? '1', 'position' => $position] + (isset($client['secretHash']) ? ['secret_hash' => $client['secretHash']] : []));
 		}
 	}
 

@@ -159,7 +159,8 @@ class OAuthClientsService {
 		foreach ($stored as $position => $client) {
 			$this->clients->put(['clientId' => CustomClient::clientId($client['id']), 'kind' => OAuthClientsMapper::KIND_CUSTOM,
 				'name' => $client['name'], 'enabled' => $client['enabled'], 'redirectUris' => $client['redirectUris'],
-				'gen' => $client['gen'], 'position' => $position]);
+				'gen' => $client['gen'], 'position' => $position]
+				+ (isset($client['secretHash']) ? ['secretHash' => $client['secretHash']] : []));
 		}
 		foreach ($withdrawn as $clientId) {
 			$this->oauth->deleteForClient($clientId);

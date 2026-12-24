@@ -64,7 +64,7 @@ final class TokenEndpointRig {
 	 * @param TestCase $test the test that owns the doubles
 	 * @return void
 	 */
-	public function __construct(private TestCase $test) {
+	public function __construct(private TestCase $test, ?string $secret = null) {
 		$mock = fn (string $class) => (new \ReflectionMethod($test, 'createMock'))->invoke($test, $class);
 		$this->store = new InMemoryOAuthStore();
 		$appConfig = (new InMemoryConfig())->mock($test);
@@ -87,7 +87,7 @@ final class TokenEndpointRig {
 			InMemoryConfig::noCauses($test));
 		$clients = new ClientsTable($test);
 		$clients->custom([
-			['id' => 'aaaaaaaaaaaa', 'name' => 'Synthetic', 'enabled' => true, 'redirectUris' => [self::REDIRECT]],
+			['id' => 'aaaaaaaaaaaa', 'name' => 'Synthetic', 'enabled' => true, 'redirectUris' => [self::REDIRECT]] + ($secret === null ? [] : ['secretHash' => hash('sha256', $secret)]),
 			['id' => 'bbbbbbbbbbbb', 'name' => 'Other', 'enabled' => true, 'redirectUris' => [self::OTHER_REDIRECT]],
 		]);
 		$this->service = new TokenService($this->store, $hasher, $time, $gate, $writer, InMemoryConfig::authUsers($appConfig),

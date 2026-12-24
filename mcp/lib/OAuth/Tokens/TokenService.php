@@ -94,6 +94,7 @@ class TokenService {
 		if ($get('code') === '' || $get('code_verifier') === '' || $get('client_id') === '') {
 			throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_request', 'code, code_verifier and client_id are required');
 		}
+		$this->clientSecret($get('client_id'), $get('client_secret'));
 		$hash = $this->hasher->hash($get('code'));
 		$known = $this->read(fn () => $this->store->findCode($hash));
 		if ($known === null) {
@@ -106,6 +107,8 @@ class TokenService {
 		$this->asOwner($uid, $observed, function (array $state, array $generations) use ($hash, $get, $uid, &$error, &$body): void {
 			$error = null;
 			$body = null;
+			// Authenticate again under the same mutex as rotation and administrative withdrawal.
+			$this->clientSecret($get('client_id'), $get('client_secret'));
 			// Any presentation spends the code; the checks below never give it back.
 			$row = $this->store->consumeCode($hash);
 			if ($row === null || (int)$row['expires_at'] < $this->time->getTime() || (string)$row['user_id'] !== $uid
@@ -140,11 +143,12 @@ class TokenService {
 		if ($get('refresh_token') === '' || $get('client_id') === '') {
 			throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_request', 'refresh_token and client_id are required');
 		}
+		$persistent = $this->clientSecret($get('client_id'), $get('client_secret'));
 		$oldHash = $this->hasher->hash($get('refresh_token'));
 		$row = $this->read(fn () => $this->store->findByRefresh($oldHash));
 		$now = $this->time->getTime();
 		if ($row === null) {
-			$this->replayed($oldHash, $get('client_id'));
+			if (!$persistent) { $this->replayed($oldHash, $get('client_id')); }
 			throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_grant', 'Invalid refresh token');
 		}
 		if ((int)$row['refresh_expires'] < $now || $row['client_id'] !== $get('client_id')) {
@@ -153,11 +157,15 @@ class TokenService {
 		$uid = (string)$row['user_id'];
 		$observed = $this->read(fn () => $this->authUsers->generations($uid))['issue_seq'];
 		$access = $this->hasher->generate('at');
-		$refresh = $this->hasher->generate('rt');
+		$refresh = $persistent ? $get('refresh_token') : $this->hasher->generate('rt');
 		$lost = false;
 		$revoked = false;
 		$disabled = false;
-		$this->asOwner($uid, $observed, function (array $state, array $generations) use ($oldHash, $row, $now, $access, $refresh, &$lost, &$revoked, &$disabled): void {
+		$this->asOwner($uid, $observed, function (array $state, array $generations) use ($oldHash, $row, $now, $access, $refresh, $get, $persistent, &$lost, &$revoked, &$disabled): void {
+			if ($this->clientSecret($get('client_id'), $get('client_secret')) !== $persistent) {
+				$disabled = true;
+				return;
+			}
 			[$lost, $revoked, $disabled] = [false, false, false];
 			$current = $this->store->findByRefresh($oldHash);
 			if ($current === null || (int)$current['id'] !== (int)$row['id']) {
@@ -173,12 +181,14 @@ class TokenService {
 				$disabled = true;
 				return;
 			}
-			$lost = !$this->store->rotate((int)$row['id'], $oldHash, $this->hasher->hash($access), $now + self::ACCESS_TTL,
-				$this->hasher->hash($refresh), $now + self::REFRESH_TTL);
+			$lost = $persistent
+				? !$this->store->renewAccess((int)$row['id'], $oldHash, $this->hasher->hash($access), $now + self::ACCESS_TTL, $now + self::REFRESH_TTL)
+				: !$this->store->rotate((int)$row['id'], $oldHash, $this->hasher->hash($access), $now + self::ACCESS_TTL,
+					$this->hasher->hash($refresh), $now + self::REFRESH_TTL);
 		});
 		if ($lost) {
 			// Another request rotated this token first: a reuse, handled like any replay of a spent token.
-			$this->replayed($oldHash, $get('client_id'));
+			if (!$persistent) { $this->replayed($oldHash, $get('client_id')); }
 		}
 		if ($disabled) {
 			throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_grant', 'This client is disabled');
@@ -255,31 +265,8 @@ class TokenService {
 		}
 	}
 
-	/**
-	 * Anti-replay of a spent refresh token: revokes every session of its owner and client (the 1.0.8 rule), but only
-	 * while the spent record is still valid. A record from before a cut or from an older epoch can no longer revoke
-	 * anything, so replaying it never removes the session of a later consent (contracts §3.2).
-	 *
-	 * @throws PolicyUnavailable when the storage fails
-	 */
 	private function replayed(string $hash, string $clientId): void {
-		$spent = $this->read(fn () => $this->store->findSpent($hash));
-		if ($spent === null || $spent['client_id'] !== $clientId || (int)$spent['expires_at'] < $this->time->getTime()) {
-			return;
-		}
-		$uid = (string)$spent['user_id'];
-		try {
-			$this->writer->runCredential($uid, fn () => null, function ($snapshot, array $state, array $generations) use ($hash, $clientId, $uid): bool {
-				$spent = $this->store->findSpent($hash);
-				if ($spent !== null && $spent['client_id'] === $clientId && (int)$spent['expires_at'] >= $this->time->getTime()
-					&& \OCA\Mcp\OAuth\Storage\CredentialGeneration::live($spent, $generations, $state['auth_epoch'])) {
-					$this->store->deleteForOwnerAndClient($uid, $clientId);
-				}
-				return false;
-			});
-		} catch (\InvalidArgumentException|\UnexpectedValueException $e) {
-			throw new PolicyUnavailable('Invalid credential owner', previous: $e);
-		}
+		RefreshReplay::check($this->read(fn () => $this->store->findSpent($hash)), $hash, $clientId, $this->store, $this->time, $this->writer);
 	}
 
 	/**
@@ -296,6 +283,21 @@ class TokenService {
 		} catch (Throwable $e) {
 			throw new PolicyUnavailable('Cannot read the credential state', previous: $e);
 		}
+	}
+
+	/** A configured confidential client must authenticate on every exchange and refresh. */
+	private function clientSecret(string $id, string $secret): bool {
+		if (!\OCA\Mcp\OAuth\Clients\CustomClient::owns($id)) { return false; }
+		$client = $this->read(fn () => \OCA\Mcp\OAuth\Clients\CustomClient::find($this->clients, $id));
+		$digest = $client['secretHash'] ?? null;
+		if ($digest === null) {
+			if ($secret !== '') { throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_request', 'Public client does not use a secret'); }
+			return false;
+		}
+		if (!$client['enabled'] || strlen($secret) > 128 || !hash_equals($digest, hash('sha256', $secret))) {
+			throw new \OCA\Mcp\OAuth\Authorization\OAuthException('invalid_client', 'Invalid client authentication');
+		}
+		return true;
 	}
 
 	/**
