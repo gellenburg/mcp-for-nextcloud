@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 George Ellenburg
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Bounded supported runtime diagnosis
+on:
+  push:
+    branches: [dev/mcp-interoperability-diagnostics]
+    paths: [.github/workflows/interoperability-shards.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shards:
+    runs-on: ubuntu-latest
+    name: Supported runtime shard ${{ matrix.shard }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f6551b892f4faee3fc4847a7179dc30bf3570878
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: mbstring, intl, gd, zip, sqlite3, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+        working-directory: mcp
+      - name: Test each supported class with timeout and verify inventoried cases
+        working-directory: mcp
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, xml.etree.ElementTree as ET
+          work = pathlib.Path(os.environ["RUNNER_TEMP"]) / "phpunit"
+          inventory = json.loads((work / "inventory.json").read_text())
+          classes = {}
+          for identity in inventory["supported"]:
+              cls, name = identity.split("::", 1)
+              classes.setdefault(cls, []).append(identity)
+          shard = int(os.environ["SHARD"])
+          expected = {}
+          failed = []
+          for i, (cls, ids) in enumerate(sorted(classes.items())):
+              if i % 4 != shard:
+                  continue
+              expected[cls] = ids
+              print("START", i, cls, len(ids), flush=True)
+              report = work / f"class-{i}.xml"
+              log = work / f"class-{i}.log"
+              filt = r"~^" + re.escape(cls) + r"::.*~"
+              with log.open("w") as stream:
+                  try:
+                      proc = subprocess.run(["php", "-d", "post_max_size=50M", "-d", "upload_max_filesize=50M", "vendor/bin/phpunit", "-c", str(work / "phpunit.xml"), "--no-progress", "--do-not-cache-result", "--filter", filt, "--log-junit", str(report)], stdout=stream, stderr=subprocess.STDOUT, timeout=75)
+                      result = proc.returncode
+                  except subprocess.TimeoutExpired:
+                      result = 124
+              actual = []
+              if report.exists():
+                  for case in ET.parse(report).iter("testcase"):
+                      name = case.get("name")
+                      match = re.match(r'^(.*) with data set (?:"(.*)"|#(-?[0-9]+))$', name)
+                      if match:
+                          name = match.group(1) + "#" + (match.group(2) if match.group(2) is not None else match.group(3))
+                      actual.append(case.get("class") + "::" + name)
+                      if any(case.find(x) is not None for x in ("failure","error","skipped","incomplete")):
+                          result = result or 1
+              if result or sorted(actual) != sorted(ids):
+                  failed.append((cls, result, len(ids), len(actual)))
+                  print("::error::Class %s rc=%s expected=%s actual=%s" % failed[-1], flush=True)
+                  print(log.read_text(errors="replace")[-4000:], flush=True)
+              else:
+                  print("PASS", cls, len(actual), flush=True)
+          (work / "shard-summary.json").write_text(json.dumps({"shard":shard,"classes":expected,"failed":failed}))
+          print("SHARD", shard, "classes", len(expected), "cases", sum(map(len,expected.values())), "failures", failed, flush=True)
+          raise SystemExit(bool(failed))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: supported-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/phpunit/shard-summary.json
