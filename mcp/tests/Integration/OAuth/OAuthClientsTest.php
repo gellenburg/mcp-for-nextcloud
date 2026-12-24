@@ -163,6 +163,20 @@ final class OAuthClientsTest extends OAuthAccountTestCase {
 		$tokens = $service->exchangeCode($params + ['client_secret' => $secret]);
 		$this->assertSame($this->uid, $this->bearer($tokens));
 		$refresh = ['client_id' => $confidential['clientId'], 'client_secret' => $secret, 'refresh_token' => $tokens['refresh_token']];
+		// A different registered client must not redeem the confidential grant.
+		try {
+			$service->refresh(['client_id' => $public['clientId'], 'refresh_token' => $tokens['refresh_token']]);
+			$this->fail('Cross-client refresh accepted');
+		} catch (OAuthException $e) {
+			$this->assertSame('invalid_grant', $e->error);
+		}
+		try {
+			$service->refresh(['client_secret' => str_repeat('x', 64)] + $refresh);
+			$this->fail('Refresh accepted incorrect secret');
+		} catch (OAuthException $e) {
+			$this->assertSame('invalid_client', $e->error);
+		}
+		$this->assertSame($this->uid, $this->bearer($tokens));
 		for ($i = 0; $i < 2; $i++) {
 			$renewed = $service->refresh($refresh);
 			$this->assertSame($tokens['refresh_token'], $renewed['refresh_token']);
