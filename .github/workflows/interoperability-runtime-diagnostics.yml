@@ -32,21 +32,20 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --no-progress
         working-directory: mcp
-      - name: Identify last test before bounded runtime exit
+      - name: Isolate partition runner self-test
+        working-directory: mcp
+        run: |
+          php -d display_errors=1 -d error_reporting=-1 vendor/bin/phpunit --filter 'testRunForwardsTheSupportedProfileToPhpunit' --fail-on-empty-test-suite
+      - name: Focused OAuth unit tests independent of profile wrapper
+        if: always()
+        working-directory: mcp
+        run: |
+          php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit --fail-on-empty-test-suite tests/Unit/OAuth
+      - name: Direct supported profile without debug flood
+        if: always()
         working-directory: mcp
         shell: bash
         run: |
           php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
-          set +e
-          timeout --kill-after=10s 6m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" supported >"$RUNNER_TEMP/supported.log" 2>&1
-          result=$?
-          set -e
-          tail -n 60 "$RUNNER_TEMP/supported.log"
-          if [ "$result" -ne 0 ]; then
-            while IFS= read -r line; do
-              line=${line//%/%25}
-              line=${line//$'\r'/%0D}
-              printf '::error::%s\n' "${line:0:800}"
-            done < <(tail -n 20 "$RUNNER_TEMP/supported.log")
-            exit "$result"
-          fi
+          FILTER=$(php -r 'require "scripts/ci/PhpunitProfiles.php"; echo OCA\\Mcp\\Scripts\\Ci\\PhpunitProfiles::filters()["supported"];')
+          timeout --kill-after=10s 7m php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit -c "$RUNNER_TEMP/phpunit/phpunit.xml" --do-not-cache-result --filter "$FILTER" --log-junit "$RUNNER_TEMP/supported.xml"
