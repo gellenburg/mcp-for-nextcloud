@@ -20,11 +20,11 @@
 		},
 		{
 			"fqcn": "OCA\\Mcp\\OAuth\\OAuthStore",
-			"ceiling": 391
+			"ceiling": 377
 		},
 		{
 			"fqcn": "OCA\\Mcp\\OAuth\\TokenService",
-			"ceiling": 374
+			"ceiling": 354
 		},
 		{
 			"fqcn": "OCA\\Mcp\\Service\\GrantPolicy",

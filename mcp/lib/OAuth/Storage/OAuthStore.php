@@ -186,21 +186,7 @@ class OAuthStore {
 		return true;
 	}
 
-	/** Confidential-client persistent refresh: renew access and expiry without spending the refresh hash. */
-	public function renewAccess(int $id, string $refreshHash, string $accessHash, int $accessExpires, int $refreshExpires): bool {
-		if (!$this->db->inTransaction()) {
-			throw new \LogicException('Access renewal requires the policy writer transaction');
-		}
-		$qb = $this->db->getQueryBuilder();
-		return $qb->update(self::TOKENS)
-			->set('access_hash', $qb->createNamedParameter($accessHash))
-			->set('access_expires', $qb->createNamedParameter($accessExpires, IQueryBuilder::PARAM_INT))
-			->set('refresh_expires', $qb->createNamedParameter($refreshExpires, IQueryBuilder::PARAM_INT))
-			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('refresh_hash', $qb->createNamedParameter($refreshHash)))
-			->executeStatement() === 1;
-	}
-
+	public function renewAccess(int $id, string $refreshHash, string $accessHash, int $accessExpires, int $refreshExpires): bool { return PersistentAccessRenewal::renew($this->db, self::TOKENS, $id, $refreshHash, $accessHash, $accessExpires, $refreshExpires); }
 	/** @return array<string,mixed>|null the spent record of a consumed refresh hash */
 	public function findSpent(string $refreshHash): ?array {
 		return $this->findOne(self::SPENT, 'refresh_hash', $refreshHash);
