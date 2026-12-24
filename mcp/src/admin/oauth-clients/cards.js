@@ -30,6 +30,7 @@
 				id: 'mcp-custom-uris-' + n, className: 'mcp-custom-redirects', rows: 3, spellcheck: false, autocomplete: 'off',
 				placeholder: 'https://harness.example.com/oauth/callback', value: client.redirectUris.join('\n'),
 			})
+			const secret = context.el('input', { type: 'password', id: 'mcp-custom-secret-' + n, maxLength: 128, autocomplete: 'new-password', placeholder: client.confidential ? 'Configured; enter new secret to rotate' : 'Optional strong secret' })
 			const status = context.el('span', { className: 'mcp-status' })
 			status.setAttribute('aria-live', 'polite')
 			const save = context.el('button', { type: 'button', textContent: t('mcp', 'Save') })
@@ -53,6 +54,8 @@
 				context.el('p', {}, [context.el('label', { htmlFor: uris.id, textContent: t('mcp', 'Accepted redirect URIs') })]),
 				uris,
 				context.el('p', { className: 'settings-hint mcp-hint', textContent: t('mcp', 'One URI per line, exactly as the client sends it, port included: https (http only for 127.0.0.1, localhost or [::1]), no wildcard or fragment, up to 2000 bytes.') }),
+				context.el('p', {}, [context.el('label', { htmlFor: secret.id, textContent: 'Confidential client secret (persistent refresh)' }), ' ', secret]),
+				context.el('p', { className: 'settings-hint mcp-hint', textContent: 'Optional: use a random 43–128 character base64url or hex secret, for example openssl rand -hex 32. Leave blank to keep existing authentication. Changing the secret revokes this client’s grants.' }),
 				context.el('p', {}, [save, ' ', remove, ' ', status]),
 			)
 			const card = context.el('div', { className: 'mcp-custom-client' }, rows)
@@ -65,6 +68,7 @@
 					name: name.value.trim(),
 					enabled: enabled.checked,
 					redirectUris: uris.value.split('\n').map((uri) => uri.trim()).filter((uri) => uri !== ''),
+					...(secret.value ? { clientSecret: secret.value } : {}),
 				}
 			}
 
@@ -72,7 +76,7 @@
 			 * @return {boolean} whether the card holds what the server does not have: any new card, or a changed name or URI list */
 			function edited() {
 				const entry = read()
-				return !saved || entry.name !== client.name || entry.redirectUris.join('\n') !== client.redirectUris.join('\n')
+				return !saved || !!entry.clientSecret || entry.name !== client.name || entry.redirectUris.join('\n') !== client.redirectUris.join('\n')
 			}
 			context.drafts.set(card, { client, read, edited })
 

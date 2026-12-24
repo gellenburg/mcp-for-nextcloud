@@ -143,6 +143,16 @@ final class CustomClientTest extends TestCase {
 		$this->assertFalse(ClientResolver::builtInDisabled($this->clients->mapper, 'https://claude.ai/c'));
 	}
 
+	public function testSecretIsWriteOnlyAndChangingItWithdrawsOnlyTheClient(): void {
+		$base = ['id' => 'aaaaaaaaaaaa', 'name' => 'Gemini', 'enabled' => true, 'redirectUris' => ['https://example.test/callback']];
+		$secret = str_repeat('a', 64);
+		$next = CustomClient::validate([$base + ['clientSecret' => $secret]], [$base]);
+		$this->assertSame(hash('sha256', $secret), $next[0]['secretHash']);
+		$this->assertArrayNotHasKey('clientSecret', $next[0]);
+		$this->assertSame([CustomClient::clientId($base['id'])], CustomClient::withdrawn([$base], $next));
+		$this->assertSame($next, CustomClient::validate([$base], $next));
+	}
+
 	public function testValidationGivesNewClientsARandomIdAndKeepsStoredOnes(): void {
 		$current = [self::client(self::A, 'QwenPaw')];
 		$clients = CustomClient::validate([

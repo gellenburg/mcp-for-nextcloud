@@ -142,7 +142,7 @@ final class CustomClient {
 	 */
 	private static function client(array $row): array {
 		return ['id' => substr($row['clientId'], strlen(self::ID_PREFIX) + 1), 'name' => $row['name'], 'enabled' => $row['enabled'],
-			'redirectUris' => $row['redirectUris'], 'gen' => $row['gen']];
+			'redirectUris' => $row['redirectUris'], 'gen' => $row['gen']] + (isset($row['secretHash']) ? ['secretHash' => $row['secretHash']] : []);
 	}
 
 	/**
@@ -188,6 +188,7 @@ final class CustomClient {
 			throw new InvalidArgumentException('Invalid request');
 		}
 		$known = array_column($current, 'id');
+		$previous = array_column($current, null, 'id');
 		$ids = [];
 		$names = [];
 		$clients = [];
@@ -215,7 +216,17 @@ final class CustomClient {
 			if ($uris === []) {
 				throw new InvalidArgumentException('Invalid request');
 			}
-			$clients[] = ['id' => $id, 'name' => $name, 'enabled' => $entry['enabled'], 'redirectUris' => $uris];
+			// A secret is optional for new clients and write-only; omitting it preserves the previous digest.
+			$secretHash = $previous[$id]['secretHash'] ?? null;
+			if (array_key_exists('clientSecret', $entry)) {
+				$secret = $entry['clientSecret'];
+				if (!is_string($secret) || !preg_match('/\\A[A-Za-z0-9_-]{43,128}\\z/D', $secret)) {
+					throw new InvalidArgumentException('Client secret must be a strong base64url or hex value');
+				}
+				$secretHash = hash('sha256', $secret);
+			}
+			$clients[] = ['id' => $id, 'name' => $name, 'enabled' => $entry['enabled'], 'redirectUris' => $uris]
+				+ ($secretHash === null ? [] : ['secretHash' => $secretHash]);
 		}
 		return $clients;
 	}
@@ -230,7 +241,8 @@ final class CustomClient {
 		$withdrawn = [];
 		foreach ($before as $client) {
 			$now = $next[$client['id']] ?? null;
-			if ($now === null || !$now['enabled'] || array_diff($client['redirectUris'], $now['redirectUris']) !== []) {
+			if ($now === null || !$now['enabled'] || array_diff($client['redirectUris'], $now['redirectUris']) !== []
+				|| ($client['secretHash'] ?? null) !== ($now['secretHash'] ?? null)) {
 				$withdrawn[] = self::clientId($client['id']);
 			}
 		}
