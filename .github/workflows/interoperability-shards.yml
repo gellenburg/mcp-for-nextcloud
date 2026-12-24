@@ -53,7 +53,9 @@ jobs:
               print("START", i, cls, len(ids), flush=True)
               report = work / f"class-{i}.xml"
               log = work / f"class-{i}.log"
-              filt = r"~^" + re.escape(cls) + r"::.*~"
+              excluded = {identity.split("::",1)[1].split("#",1)[0] for profile, cases in inventory.items() if profile != "supported" for identity in cases if identity.startswith(cls + "::")}
+              deny = "(?!(?:" + "|".join(re.escape(x) for x in sorted(excluded)) + r")(?:$| with data set ))" if excluded else ""
+              filt = r"~^" + re.escape(cls) + r"::" + deny + r".*~"
               with log.open("w") as stream:
                   try:
                       proc = subprocess.run(["php", "-d", "post_max_size=50M", "-d", "upload_max_filesize=50M", "vendor/bin/phpunit", "-c", str(work / "phpunit.xml"), "--no-progress", "--do-not-cache-result", "--filter", filt, "--log-junit", str(report)], stdout=stream, stderr=subprocess.STDOUT, timeout=75)
