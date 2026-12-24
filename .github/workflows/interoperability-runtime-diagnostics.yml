@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 George Ellenburg
 # SPDX-License-Identifier: AGPL-3.0-or-later
-name: MCP runtime timeout diagnostics
+name: MCP isolated test partition diagnostics
 on:
   push:
     branches: [dev/mcp-interoperability-runtime-diagnostics]
@@ -9,43 +9,57 @@ permissions:
   contents: read
 jobs:
   runtime:
-    name: ${{ matrix.label }} supported runtime
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: baseline
-            ref: e07ac8e82831f9b3c265b62d236bb8c6f237eceb
-          - label: candidate
-            ref: 44a6c98577b01a9ea24ac1597cd27c87755bb63e
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ matrix.ref }}
+          path: diagnostic
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f6551b892f4faee3fc4847a7179dc30bf3570878
+          path: candidate
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.3'
           extensions: mbstring, intl, gd, zip, sqlite3, pdo_sqlite
           coverage: none
+      - name: Apply isolated test partitions to exact candidate
+        run: |
+          cp diagnostic/.diagnostics/PhpunitProfiles.php candidate/mcp/scripts/ci/PhpunitProfiles.php
+          cp diagnostic/.diagnostics/PhpunitPartitionsTest.php candidate/mcp/tests/Unit/Scripts/Ci/PhpunitPartitionsTest.php
       - run: composer install --no-interaction --no-progress
-        working-directory: mcp
-      - name: Isolate partition runner self-test
-        working-directory: mcp
-        run: |
-          php -d display_errors=1 -d error_reporting=-1 vendor/bin/phpunit --filter 'testRunForwardsTheSupportedProfileToPhpunit' --fail-on-empty-test-suite
-      - name: Focused OAuth unit tests independent of profile wrapper
+        working-directory: candidate/mcp
+      - name: Verify corrected source map independently
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 2m php vendor/bin/phpunit --debug tests/Unit/Scripts/Dev/MapCoverageTest.php
+      - name: Inventory every official test
         if: always()
-        working-directory: mcp
-        run: |
-          php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit --fail-on-empty-test-suite tests/Unit/OAuth
-      - name: Direct supported profile without debug flood
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 2m php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
+      - name: Frozen oracle
         if: always()
-        working-directory: mcp
-        shell: bash
-        run: |
-          php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
-          FILTER=$(php -r 'require "scripts/ci/PhpunitProfiles.php"; echo OCA\Mcp\Scripts\Ci\PhpunitProfiles::filters()["supported"];')
-          timeout --kill-after=10s 7m php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit -c "$RUNNER_TEMP/phpunit/phpunit.xml" --do-not-cache-result --filter "$FILTER" --log-junit "$RUNNER_TEMP/supported.xml"
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 2m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" oracle
+      - name: Frozen recordings
+        if: always()
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 2m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" recordings
+      - name: Isolated CI harness
+        if: always()
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 2m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" ci
+      - name: Isolated development suite
+        if: always()
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 4m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" dev
+      - name: Remaining supported runtime
+        if: always()
+        working-directory: candidate/mcp
+        run: timeout --kill-after=10s 7m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" supported
+      - name: Verify exact executed inventory
+        if: always()
+        working-directory: candidate/mcp
+        run: php scripts/ci/phpunit.php verify "$RUNNER_TEMP/phpunit"
