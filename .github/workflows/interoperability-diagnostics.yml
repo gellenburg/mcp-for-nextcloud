@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2026 George Ellenburg
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: MCP interoperability diagnostics
+on:
+  push:
+    branches: [dev/mcp-interoperability-diagnostics]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.label }} PHP 8.3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            ref: e07ac8e82831f9b3c265b62d236bb8c6f237eceb
+          - label: candidate
+            ref: 44a6c98577b01a9ea24ac1597cd27c87755bb63e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: mbstring, intl, gd, zip, sqlite3, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+        working-directory: mcp
+      - name: Compare development-script profile
+        working-directory: mcp
+        shell: bash
+        run: |
+          php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
+          set +e
+          timeout 8m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" dev 2>&1 | tee "$RUNNER_TEMP/dev.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          if [ "$result" -ne 0 ]; then
+            while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/%0D}
+              printf '::error::%s\n' "${line:0:800}"
+            done < <(tail -n 24 "$RUNNER_TEMP/dev.log")
+            exit "$result"
+          fi
+      - name: Focused OAuth runtime unit tests
+        if: always()
+        working-directory: mcp
+        shell: bash
+        run: |
+          set +e
+          timeout 5m php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit --do-not-cache-result --filter 'OCA\\\\Mcp\\\\Tests\\\\Unit\\\\OAuth\\\\' --fail-on-empty-test-suite --log-junit "$RUNNER_TEMP/oauth.xml" 2>&1 | tee "$RUNNER_TEMP/oauth.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          if [ "$result" -ne 0 ]; then
+            while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/%0D}
+              printf '::error::%s\n' "${line:0:800}"
+            done < <(tail -n 24 "$RUNNER_TEMP/oauth.log")
+            exit "$result"
+          fi
