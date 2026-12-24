@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 George Ellenburg
 # SPDX-License-Identifier: AGPL-3.0-or-later
-name: Bounded supported runtime diagnosis
+name: Baseline supported runtime diagnosis
 on:
   push:
     branches: [dev/mcp-interoperability-diagnostics]
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: f6551b892f4faee3fc4847a7179dc30bf3570878
+          ref: e07ac8e82831f9b3c265b62d236bb8c6f237eceb
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
@@ -85,5 +85,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: supported-shard-${{ matrix.shard }}
+          name: baseline-supported-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/phpunit/shard-summary.json
