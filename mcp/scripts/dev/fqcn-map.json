@@ -2,6 +2,11 @@
 	"base": "46006682",
 	"psr4": {"OCA\\Mcp\\": "lib/"},
 	"entries": [
+		{"path":"lib/Migration/Version001403Date20261224000000.php","fqcn":"OCA\\Mcp\\Migration\\Version001403Date20261224000000","target":"stays","owner":"Migration","ticket":null},
+		{"path":"lib/Modules/Brain/BrainCorpus.php","fqcn":"OCA\\Mcp\\Modules\\Brain\\BrainCorpus","target":"stays","owner":"Modules\\Brain","ticket":null},
+		{"path":"lib/Modules/Brain/BrainIndex.php","fqcn":"OCA\\Mcp\\Modules\\Brain\\BrainIndex","target":"stays","owner":"Modules\\Brain","ticket":null},
+		{"path":"lib/Modules/Brain/BrainScope.php","fqcn":"OCA\\Mcp\\Modules\\Brain\\BrainScope","target":"stays","owner":"Modules\\Brain","ticket":null},
+		{"path":"lib/Modules/Brain/ScopedBrainReader.php","fqcn":"OCA\\Mcp\\Modules\\Brain\\ScopedBrainReader","target":"stays","owner":"Modules\\Brain","ticket":null},
 		{"path":"lib/Modules/Deck/Labels/LabelGrantGate.php","fqcn":"OCA\\Mcp\\Modules\\Deck\\Labels\\LabelGrantGate","target":"stays","owner":"Modules\\Deck","ticket":null},
 		{"path":"lib/Modules/Deck/Tools/UpdateLabel.php","fqcn":"OCA\\Mcp\\Modules\\Deck\\Tools\\UpdateLabel","target":"stays","owner":"Modules\\Deck","ticket":null},
 		{"path":"lib/Modules/Deck/Tools/CreateLabel.php","fqcn":"OCA\\Mcp\\Modules\\Deck\\Tools\\CreateLabel","target":"stays","owner":"Modules\\Deck","ticket":null},
