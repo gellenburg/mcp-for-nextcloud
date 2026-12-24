@@ -47,5 +47,5 @@ jobs:
         shell: bash
         run: |
           php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
-          FILTER=$(php -r 'require "scripts/ci/PhpunitProfiles.php"; echo OCA\\Mcp\\Scripts\\Ci\\PhpunitProfiles::filters()["supported"];')
+          FILTER=$(php -r 'require "scripts/ci/PhpunitProfiles.php"; echo OCA\Mcp\Scripts\Ci\PhpunitProfiles::filters()["supported"];')
           timeout --kill-after=10s 7m php -d post_max_size=50M -d upload_max_filesize=50M vendor/bin/phpunit -c "$RUNNER_TEMP/phpunit/phpunit.xml" --do-not-cache-result --filter "$FILTER" --log-junit "$RUNNER_TEMP/supported.xml"
