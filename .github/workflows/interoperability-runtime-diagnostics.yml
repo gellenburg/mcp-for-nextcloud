@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 George Ellenburg
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: MCP runtime timeout diagnostics
+on:
+  push:
+    branches: [dev/mcp-interoperability-runtime-diagnostics]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    name: ${{ matrix.label }} supported runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            ref: e07ac8e82831f9b3c265b62d236bb8c6f237eceb
+          - label: candidate
+            ref: 44a6c98577b01a9ea24ac1597cd27c87755bb63e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: mbstring, intl, gd, zip, sqlite3, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+        working-directory: mcp
+      - name: Identify last test before bounded runtime exit
+        working-directory: mcp
+        shell: bash
+        run: |
+          php scripts/ci/phpunit.php prepare "$RUNNER_TEMP/phpunit"
+          set +e
+          timeout --kill-after=10s 6m php scripts/ci/phpunit.php run "$RUNNER_TEMP/phpunit" supported >"$RUNNER_TEMP/supported.log" 2>&1
+          result=$?
+          set -e
+          tail -n 60 "$RUNNER_TEMP/supported.log"
+          if [ "$result" -ne 0 ]; then
+            while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/%0D}
+              printf '::error::%s\n' "${line:0:800}"
+            done < <(tail -n 20 "$RUNNER_TEMP/supported.log")
+            exit "$result"
+          fi
